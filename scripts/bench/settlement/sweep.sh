@@ -14,6 +14,8 @@ set -euo pipefail
 # MSYS_NO_PATHCONV는 전역으로 켜지 않는다 (apps.sh의 taskkill //F가 깨진다). Kafka 명령에만 붙인다.
 
 S="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../lib/target.sh
+. "$S/../lib/target.sh"
 OUT="$S/../../../reports/bench/settlement"
 CSV="$OUT/sweep-results.csv"
 SUMMARY="$OUT/sweep-summary.txt"
@@ -21,7 +23,7 @@ LOG="$OUT/sweep.log"
 BATCHES="${SWEEP_BATCHES:-50 100 200 500}"
 PARALLELS="${SWEEP_PARALLELS:-3 6 12}"
 ROUNDS="${SWEEP_ROUNDS:-3}"
-k() { MSYS_NO_PATHCONV=1 docker exec kafka "/opt/kafka/bin/$@"; }
+k() { bench_kafka "$@"; }
 BS="--bootstrap-server localhost:29092"
 REQ_TOPICS="market.settlement-payout-requests market.refund-requests"
 run=0
@@ -50,11 +52,11 @@ set_partitions() {
   done
   if [ "$changed" = 1 ]; then
     # Debezium producer가 바뀐 파티션 수를 확실히 보도록 Connect를 재시작한다
-    docker restart kafka-connect > /dev/null
+    bench_docker kafka restart kafka-connect > /dev/null
     for _ in $(seq 1 90); do
       ok=0
       for c in market-outbox memberpoint-outbox; do
-        curl -s "localhost:18083/connectors/$c/status" 2>/dev/null | grep -q '"connector":{"state":"RUNNING"' && ok=$((ok + 1))
+        curl -s "$BENCH_CONNECT_URL/connectors/$c/status" 2>/dev/null | grep -q '"connector":{"state":"RUNNING"' && ok=$((ok + 1))
       done
       [ "$ok" = 2 ] && break; sleep 2
     done
@@ -106,6 +108,6 @@ log "=== summary"; tee -a "$LOG" < "$SUMMARY"
 "$S/apps.sh" stop > /dev/null
 set_partitions 3
 "$S/apps.sh" start async member_id > /dev/null
-docker exec -e MYSQL_PWD=memberpoint-root-local-password member-point-mysql mysql -uroot -e \
+bench_mysql mp -e \
   "UPDATE performance_schema.setup_instruments SET ENABLED='NO', TIMED='NO' WHERE NAME IN ('wait/synch/mutex/innodb/log_files_mutex','wait/synch/mutex/innodb/log_writer_mutex');" 2> /dev/null
 log "=== restored default (batch 100, parallel 3, partitions 3). done"

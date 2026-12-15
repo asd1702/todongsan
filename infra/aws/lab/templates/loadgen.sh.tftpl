@@ -1,0 +1,60 @@
+# ── loadgen: k6 + 실험 스크립트 러너 ─────────────────────────────────────────
+# 실험 스크립트는 여기서 돌고, DB에는 네트워크로(mysql client), 다른 호스트에는 SSH로 접근한다.
+# k6와 DB 폴러가 이 호스트의 시계 하나를 쓰게 된다 (run.sh의 시각 비교 전제).
+
+dnf install -y git jq tar gzip java-21-amazon-corretto-devel java-17-amazon-corretto-devel
+dnf install -y fio iperf3 || echo "optional tools (fio, iperf3) not installed"
+
+# MySQL 8.4 client (MariaDB client는 caching_sha2_password를 못 써서 MySQL 공식 저장소를 쓴다)
+if ! { rpm --import https://repo.mysql.com/RPM-GPG-KEY-mysql-2023 \
+       && dnf install -y https://dev.mysql.com/get/mysql84-community-release-el9-1.noarch.rpm \
+       && dnf install -y mysql-community-client; }; then
+  echo "mysql client package failed: falling back to a docker wrapper" >&2
+  docker pull ${mysql_image}
+  cat > /usr/local/bin/mysql <<'EOF'
+#!/bin/sh
+exec docker run --rm -i --network host -e MYSQL_PWD ${mysql_image} mysql "$@"
+EOF
+  chmod +x /usr/local/bin/mysql
+fi
+
+# k6 (버전 고정)
+curl -fsSL -o /tmp/k6.tgz "https://github.com/grafana/k6/releases/download/v${k6_version}/k6-v${k6_version}-linux-amd64.tar.gz"
+tar -xzf /tmp/k6.tgz -C /tmp
+install -m 755 "/tmp/k6-v${k6_version}-linux-amd64/k6" /usr/local/bin/k6
+rm -rf /tmp/k6.tgz "/tmp/k6-v${k6_version}-linux-amd64"
+
+# 내부 SSH 키와 호스트 별칭
+cat > /home/ec2-user/.ssh/id_ed25519 <<'EOF'
+${private_key}
+EOF
+chmod 600 /home/ec2-user/.ssh/id_ed25519
+cat > /home/ec2-user/.ssh/config <<'EOF'
+Host ${ssh_hosts} market-mysql member-point-mysql market-service member-point-service kafka-connect
+  User ec2-user
+  IdentityFile ~/.ssh/id_ed25519
+  StrictHostKeyChecking accept-new
+  ServerAliveInterval 30
+EOF
+chmod 600 /home/ec2-user/.ssh/config
+
+# 실험 환경 값과 보조 스크립트
+install -d /home/ec2-user/lab
+cat > /home/ec2-user/lab/bench.env.aws <<'EOF'
+${bench_env}
+EOF
+chmod 600 /home/ec2-user/lab/bench.env.aws
+echo '${build_images_b64}' | base64 -d > /home/ec2-user/lab/build-images.sh
+echo '${dockerfile_b64}'   | base64 -d > /home/ec2-user/lab/Dockerfile.lab
+echo '${register_b64}'     | base64 -d > /home/ec2-user/lab/register-connectors.sh
+echo '${check_b64}'        | base64 -d > /home/ec2-user/lab/check.sh
+chmod 755 /home/ec2-user/lab/*.sh
+
+# 저장소 (실험 스크립트 기준 버전)
+git clone --quiet "${repo_url}" /home/ec2-user/todongsan
+git -C /home/ec2-user/todongsan checkout --quiet "${repo_ref}"
+# 실험 스크립트는 서로를 직접 실행한다. 실행 권한 없이 커밋된 ref여도 돌도록 (작업 트리만, 커밋에는 영향 없음)
+git -C /home/ec2-user/todongsan config core.fileMode false
+find /home/ec2-user/todongsan/scripts -name '*.sh' -exec chmod +x {} +
+
+chown -R ec2-user:ec2-user /home/ec2-user

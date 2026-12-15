@@ -1,0 +1,8 @@
+# state에는 DB 비밀번호·내부 SSH 키가 평문으로 들어 있다
+*.tfstate
+*.tfstate.*
+.terraform/
+*.tfvars
+!*.tfvars.example
+crash.log
+tfplan

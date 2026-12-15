@@ -1,0 +1,42 @@
+#!/bin/bash
+# 모든 호스트 공통 (Amazon Linux 2023). 로그: /var/log/lab-user-data.log
+# 이 파일은 Terraform templatefile이다: 셸 변수는 $VAR 또는 $${VAR}로 쓴다.
+set -euxo pipefail
+exec > >(tee -a /var/log/lab-user-data.log) 2>&1
+
+hostnamectl set-hostname ${hostname}
+timedatectl set-timezone Asia/Seoul
+
+# 호스트 이름 + 기존 설정이 쓰는 서비스 이름 → 고정 사설 IP
+cat >> /etc/hosts <<'EOF'
+# todongsan bench lab
+${hosts_block}
+EOF
+
+# loadgen → 이 호스트 SSH (VPC 내부 전용)
+install -d -m 700 -o ec2-user -g ec2-user /home/ec2-user/.ssh
+echo '${authorized_key}' >> /home/ec2-user/.ssh/authorized_keys
+chown ec2-user:ec2-user /home/ec2-user/.ssh/authorized_keys
+chmod 600 /home/ec2-user/.ssh/authorized_keys
+
+# 안전장치: 부팅할 때마다 N분 뒤 종료(stop) 예약. 연장하려면 sudo shutdown -c 후 다시 예약
+%{ if auto_shutdown_minutes > 0 ~}
+cat > /etc/systemd/system/lab-autoshutdown.service <<'EOF'
+[Unit]
+Description=todongsan bench lab: power off ${auto_shutdown_minutes} minutes after boot
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/shutdown -h +${auto_shutdown_minutes} "lab auto shutdown"
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl daemon-reload
+systemctl enable --now lab-autoshutdown.service
+%{ endif ~}
+
+# 시계: AL2023 기본 chrony가 Amazon Time Sync(169.254.169.123)를 쓴다. 호스트 간 시각 비교에 필요
+systemctl enable --now chronyd
+
+dnf install -y docker
+systemctl enable --now docker
+usermod -aG docker ec2-user

@@ -1,0 +1,3 @@
+# cp terraform.tfvars.example terraform.tfvars (terraform.tfvars는 커밋하지 않는다)
+budget_limit_usd = 50
+budget_email     = "you@example.com"

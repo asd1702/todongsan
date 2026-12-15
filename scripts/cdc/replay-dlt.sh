@@ -10,6 +10,8 @@
 # - 읽은 메시지는 임시 파일에 남긴다. 재발행이 실패하면 그 파일로 다시 보낼 수 있다.
 set -euo pipefail
 export MSYS_NO_PATHCONV=1
+# shellcheck source=../bench/lib/target.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../bench/lib/target.sh"
 
 dlt="${1:?usage: replay-dlt.sh <topic>-dlt [--dry-run]}"
 mode="${2:-}"
@@ -22,7 +24,7 @@ group="dlt-replay.${dlt}"
 bootstrap="localhost:29092"
 tab=$'\t'
 
-kbin() { docker exec -i kafka "/opt/kafka/bin/$1" --bootstrap-server "$bootstrap" "${@:2}"; }
+kbin() { bench_kafka "$1" --bootstrap-server "$bootstrap" "${@:2}"; }
 
 end_offset=$(kbin kafka-get-offsets.sh --topic "$dlt" 2>/dev/null | awk -F: '{s+=$3} END {print s+0}')
 replayed=$(kbin kafka-consumer-groups.sh --describe --group "$group" 2>/dev/null \

@@ -13,8 +13,10 @@ export MSYS_NO_PATHCONV=1
 MEMBER_LO=$((MEMBER_BASE + 1))
 MEMBER_HI=$((MEMBER_BASE + MEMBER_POOL_MAX))
 
-mq() { docker exec -i market-mysql mysql -uroot -p"${MARKET_MYSQL_ROOT_PASSWORD:-market-root-local-password}" market -N "$@" 2>/dev/null; }
-pq() { docker exec -i member-point-mysql mysql -uroot -p"${MEMBERPOINT_MYSQL_ROOT_PASSWORD:-memberpoint-root-local-password}" memberpoint -N "$@" 2>/dev/null; }
+# shellcheck source=../lib/target.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/target.sh"
+mq() { bench_mysql market market -N "$@" 2>/dev/null; }
+pq() { bench_mysql mp memberpoint -N "$@" 2>/dev/null; }
 
 # market id 구간 [lo, hi]의 Market DB 데이터 삭제 (FK 순서: detail → 정산/무효 → 예측 → 옵션 → 마켓)
 delete_markets() {

@@ -6,6 +6,7 @@
 #   ./scripts/bench/settlement/fault.sh outage <run> <sec> # run의 정산 결과 반영이 시작되면 Market DB를 sec초 동안 끊음 (일시 장애)
 #   ./scripts/bench/settlement/fault.sh outage-mp <run> <sec> # run의 MP 지급이 시작되면 Member-Point DB를 sec초 동안 끊음
 #   ./scripts/bench/settlement/fault.sh stall-mp <run> <ms> [n=3000] # MP 지급이 n건을 넘으면 MP 쓰기를 ms 동안 막음 (커밋 지연 재현)
+#   ./scripts/bench/settlement/fault.sh connect-stop <run> <sec> # run의 정산 요청이 쌓이면 Kafka Connect(Debezium)를 sec초 멈춤 (CDC 중단)
 #   ./scripts/bench/settlement/fault.sh clear              # 주입 해제
 #   ./scripts/bench/settlement/fault.sh status
 #
@@ -15,8 +16,10 @@ set -euo pipefail
 export MSYS_NO_PATHCONV=1
 . "$(dirname "${BASH_SOURCE[0]}")/ids.sh"
 
-mq() { docker exec -i -e MYSQL_PWD="${MARKET_MYSQL_ROOT_PASSWORD:-market-root-local-password}" market-mysql mysql -uroot -N market "$@" 2>/dev/null; }
-mpq() { docker exec -i -e MYSQL_PWD="${MEMBERPOINT_MYSQL_ROOT_PASSWORD:-memberpoint-root-local-password}" member-point-mysql mysql -uroot -N memberpoint "$@" 2>/dev/null; }
+# shellcheck source=../lib/target.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/target.sh"
+mq() { bench_mysql market -N market "$@" 2>/dev/null; }
+mpq() { bench_mysql mp -N memberpoint "$@" 2>/dev/null; }
 
 case "${1:-}" in
   poison)
@@ -93,10 +96,22 @@ SQL
     mpq -e "FLUSH TABLES WITH READ LOCK; DO SLEEP($ms / 1000); UNLOCK TABLES;"
     echo "stall end $(date +%T.%3N)"
     ;;
+  connect-stop)
+    # outbox → Kafka 발행만 멈춘다. 앱·DB는 정상이고, 재시작한 Debezium이 binlog 위치부터 이어서 발행해야 유실·중복이 없다.
+    run="${2:?run}"; sec="${3:?sec}"
+    until [ "$(mq -e "SELECT COUNT(*) > 0 FROM market_settlement_detail d JOIN market_settlement s ON s.id = d.settlement_id
+                     WHERE s.market_id = $((MARKET_BASE + run));")" = "1" ]; do sleep 0.2; done
+    bench_docker kafka stop kafka-connect > /dev/null
+    echo "connect stop $(date +%T) (${sec}s)"
+    sleep "$sec"
+    bench_docker kafka start kafka-connect > /dev/null
+    echo "connect start $(date +%T)"
+    ;;
   clear)
     mq -e "DROP TRIGGER IF EXISTS bench_poison; ALTER USER 'market_user'@'%' ACCOUNT UNLOCK;"
     mpq -e "DROP TRIGGER IF EXISTS bench_poison_mp; ALTER USER 'memberpoint_user'@'%' ACCOUNT UNLOCK;"
+    bench_docker kafka start kafka-connect > /dev/null 2>&1 || true
     echo "fault cleared" ;;
   status) mq -e "SELECT TRIGGER_NAME, ACTION_TIMING, EVENT_MANIPULATION FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = 'market';" ;;
-  *) sed -n '2,13p' "$0"; exit 1 ;;
+  *) sed -n '2,14p' "$0"; exit 1 ;;
 esac

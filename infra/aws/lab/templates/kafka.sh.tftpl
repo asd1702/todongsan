@@ -1,0 +1,46 @@
+# ── Kafka + Kafka Connect(Debezium) ──────────────────────────────────────────
+# infra/docker-compose.kafka.yml과 같은 설정(KRaft 단일 노드, 파티션 3, RF 1).
+# --network host로 띄우고, 다른 호스트는 /etc/hosts의 kafka:29092로 접속한다.
+# 커넥터 등록은 앱이 한 번 떠서 Flyway로 outbox 테이블을 만든 뒤 loadgen에서 한다 (~/lab/register-connectors.sh).
+
+docker run -d --name kafka --restart unless-stopped --network host \
+  -e KAFKA_NODE_ID=1 \
+  -e KAFKA_PROCESS_ROLES=broker,controller \
+  -e KAFKA_LISTENERS=PLAINTEXT://0.0.0.0:29092,CONTROLLER://127.0.0.1:9093 \
+  -e KAFKA_ADVERTISED_LISTENERS=PLAINTEXT://kafka:29092 \
+  -e KAFKA_LISTENER_SECURITY_PROTOCOL_MAP=CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT \
+  -e KAFKA_CONTROLLER_LISTENER_NAMES=CONTROLLER \
+  -e KAFKA_CONTROLLER_QUORUM_VOTERS=1@127.0.0.1:9093 \
+  -e KAFKA_INTER_BROKER_LISTENER_NAME=PLAINTEXT \
+  -e KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR=1 \
+  -e KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR=1 \
+  -e KAFKA_TRANSACTION_STATE_LOG_MIN_ISR=1 \
+  -e KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS=0 \
+  -e KAFKA_NUM_PARTITIONS=3 \
+  ${kafka_image}
+
+kafka_ready=no
+for _ in $(seq 1 90); do
+  if docker exec kafka /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:29092 > /dev/null 2>&1; then
+    kafka_ready=yes; echo "kafka ready"; break
+  fi
+  sleep 2
+done
+[ "$kafka_ready" = yes ] || { echo "kafka not ready" >&2; docker logs --tail 50 kafka >&2; exit 1; }
+
+docker run -d --name kafka-connect --restart unless-stopped --network host \
+  -e BOOTSTRAP_SERVERS=kafka:29092 \
+  -e GROUP_ID=todongsan-connect \
+  -e CONFIG_STORAGE_TOPIC=connect_configs \
+  -e OFFSET_STORAGE_TOPIC=connect_offsets \
+  -e STATUS_STORAGE_TOPIC=connect_statuses \
+  -e CONFIG_STORAGE_REPLICATION_FACTOR=1 \
+  -e OFFSET_STORAGE_REPLICATION_FACTOR=1 \
+  -e STATUS_STORAGE_REPLICATION_FACTOR=1 \
+  -e ADVERTISED_HOST_NAME=kafka-connect \
+  ${connect_image}
+
+for _ in $(seq 1 90); do
+  if curl -sf http://localhost:8083/ > /dev/null; then echo "kafka-connect ready"; break; fi
+  sleep 2
+done

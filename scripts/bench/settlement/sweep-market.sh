@@ -12,6 +12,8 @@
 set -euo pipefail
 
 S="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../lib/target.sh
+. "$S/../lib/target.sh"
 OUT="$S/../../../reports/bench/settlement"
 CSV="$OUT/sweep-market-results.csv"
 SUMMARY="$OUT/sweep-market-summary.txt"
@@ -20,7 +22,7 @@ MK_BATCHES="${SWEEP_MARKET_BATCHES:-100 250 500 1000}"
 POLLS="${SWEEP_POLLS:-100 20}"
 ROUNDS="${SWEEP_ROUNDS:-3}"
 WARMUP_N="${SWEEP_WARMUP_N:-1000}"
-CONNECT="localhost:18083"
+CONNECT="$BENCH_CONNECT_URL"
 CONNECTORS="market-outbox memberpoint-outbox"
 run=0
 
@@ -63,7 +65,7 @@ restore_all() {
   sleep 3; wait_connectors
   "$S/apps.sh" stop > /dev/null
   "$S/apps.sh" start async member_id > /dev/null
-  docker exec -e MYSQL_PWD=memberpoint-root-local-password member-point-mysql mysql -uroot -e \
+  bench_mysql mp -e \
     "UPDATE performance_schema.setup_instruments SET ENABLED='NO', TIMED='NO' WHERE NAME IN ('wait/synch/mutex/innodb/log_files_mutex','wait/synch/mutex/innodb/log_writer_mutex');" 2> /dev/null
   log "=== restored. done"
 }

@@ -1,0 +1,37 @@
+# ── DB 호스트: ${container_name} ───────────────────────────────────────────────
+# MySQL 설정은 infra/docker-compose.yml과 같다 (fsync 설정은 MySQL 8.4 기본값
+# innodb_flush_log_at_trx_commit=1, sync_binlog=1 그대로, 버퍼 풀도 기본값).
+# --network host: Docker 포트 포워딩(NAT)을 거치지 않게 한다.
+# root는 MySQL 이미지 기본값대로 '%'에서 접속 가능: 실험 스크립트가 loadgen에서 시드·폴러·장애 주입에 쓴다(SG로 VPC 내부만).
+
+install -d /data/mysql /data/mysql-init
+cat > /data/mysql-init/10-debezium.sql <<'SQL'
+CREATE USER IF NOT EXISTS 'debezium'@'%' IDENTIFIED BY '${debezium_password}';
+GRANT RELOAD, SHOW DATABASES, REPLICATION SLAVE, REPLICATION CLIENT ON *.* TO 'debezium'@'%';
+GRANT SELECT ON ${database}.* TO 'debezium'@'%';
+SQL
+
+docker run -d --name ${container_name} --restart unless-stopped --network host \
+  -e MYSQL_DATABASE=${database} \
+  -e MYSQL_USER=${app_user} \
+  -e MYSQL_PASSWORD=${app_password} \
+  -e MYSQL_ROOT_PASSWORD=${root_password} \
+  -e TZ=Asia/Seoul \
+  -v /data/mysql:/var/lib/mysql \
+  -v /data/mysql-init:/docker-entrypoint-initdb.d:ro \
+  ${mysql_image} \
+  --character-set-server=utf8mb4 \
+  --collation-server=utf8mb4_unicode_ci \
+  --server-id=${server_id} \
+  --log-bin=mysql-bin \
+  --binlog-row-image=FULL \
+  --gtid-mode=ON \
+  --enforce-gtid-consistency=ON \
+  --innodb-redo-log-capacity=2147483648
+
+for _ in $(seq 1 90); do
+  if docker exec ${container_name} mysqladmin ping -h 127.0.0.1 -uroot -p'${root_password}' --silent 2>/dev/null; then
+    echo "${container_name} ready"; break
+  fi
+  sleep 2
+done

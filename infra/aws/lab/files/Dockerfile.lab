@@ -1,0 +1,8 @@
+# 실험용 앱 이미지. 로컬 실험은 호스트의 Temurin 21로 bootJar를 직접 실행했다
+# (EXPERIMENT_RESULTS.md: Java Temurin 21.0.10). 레포 Dockerfile은 JRE 17이라 런타임이 달라지므로 따로 둔다.
+# JAVA_OPTS로 힙 등 JVM 인자를, 컨테이너 인자로 --spring... 앱 인자를 넘긴다.
+FROM eclipse-temurin:21-jre
+ENV TZ=Asia/Seoul
+WORKDIR /app
+COPY app.jar app.jar
+ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -jar app.jar \"$@\"", "--"]

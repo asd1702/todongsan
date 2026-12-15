@@ -13,6 +13,8 @@
 set -euo pipefail
 
 S="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../lib/target.sh
+. "$S/../lib/target.sh"
 OUT="$S/../../../reports/bench/settlement"
 CSV="$OUT/sweep-chunk-results.csv"
 STAGES="$OUT/stage-breakdown-chunk.csv"
@@ -31,7 +33,7 @@ restore() {
   log "restore: apps default (item)"
   "$S/apps.sh" stop > /dev/null
   "$S/apps.sh" start async member_id > /dev/null
-  docker exec -e MYSQL_PWD=memberpoint-root-local-password member-point-mysql mysql -uroot -e \
+  bench_mysql mp -e \
     "UPDATE performance_schema.setup_instruments SET ENABLED='NO', TIMED='NO' WHERE NAME IN ('wait/synch/mutex/innodb/log_files_mutex','wait/synch/mutex/innodb/log_writer_mutex');" 2> /dev/null
   log "=== restored. done"
 }

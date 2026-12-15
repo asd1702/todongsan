@@ -3,17 +3,20 @@
 #
 #   ./scripts/cdc/health.sh
 #   CONNECT_URL=http://localhost:18083 ./scripts/cdc/health.sh
+#   실행 대상(local/aws)은 scripts/bench/lib/target.sh
 #
 # 출력: 커넥터 상태, consumer group lag, DLT 적재·미재발행 건수
 # 종료 코드: 커넥터가 RUNNING이 아니거나 미재발행 DLT가 있으면 1 (lag는 일시적일 수 있어 경고만 한다)
 set -uo pipefail
 export MSYS_NO_PATHCONV=1
+# shellcheck source=../bench/lib/target.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../bench/lib/target.sh"
 
-connect_url="${CONNECT_URL:-http://localhost:18083}"
+connect_url="${CONNECT_URL:-$BENCH_CONNECT_URL}"
 bootstrap="localhost:29092"
 status=0
 
-kbin() { docker exec -i kafka "/opt/kafka/bin/$1" --bootstrap-server "$bootstrap" "${@:2}"; }
+kbin() { bench_kafka "$1" --bootstrap-server "$bootstrap" "${@:2}"; }
 
 echo "## connectors ($connect_url)"
 for name in $(curl -s "$connect_url/connectors" | tr -d '[]"' | tr ',' ' '); do

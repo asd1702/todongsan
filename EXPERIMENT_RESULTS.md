@@ -534,11 +534,11 @@ redo 지표는 MP MySQL에서 instrument 2개(`log_files_mutex`, `log_writer_mut
 
 ## ㉖ AWS 재측정 (T3·T4, docs/infra/AWS_BENCH_RESULTS.md)
 
-실행일: 2026-12-15 / EC2 6대(DB·앱·Kafka·부하 분리), Terraform으로 구성 후 삭제 / before·after 번갈아 5회, 중앙값 / 원본: `reports/bench/aws-2026-12-15/`
+실행일: 2026-12-15 / EC2 6대(DB·앱·Kafka·부하 분리), Terraform으로 구성 후 삭제 / before·after 각 5회, 중앙값 (T3-a는 설정별 연속, T3-b·T4는 번갈아. 장애 3종은 각 1회) / 원본: `reports/bench/aws-2026-12-15/`
 
 | 실험 | 로컬 | AWS |
 |---|---|---|
-| 정산 중 다른 사용자 차감 p95 (N=1,000, sync → async) | 3,548ms → 55ms | 529ms → 15ms |
+| 정산 중 승자의 차감 p95 (N=1,000, sync → async) | 3,548ms → 55ms | 529ms → 15ms |
 | 1만 명 정산 완료 (`85a05c7` → 현재) | 109.7s → 4.4s | 23.1s → 4.3s |
 | 장애 3종 (Market DB, MP DB, Connect) | PASS | PASS (N=10,000) |
 | 인기 마켓 몰림 probe p95 (한도·묶음 없음 → 기본값) | 30s → 13ms (50/s) | 8.9s → 2ms (300/s) |

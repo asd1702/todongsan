@@ -93,7 +93,8 @@ public enum PredictionStatus {
 
 ```text
 [트랜잭션 A]
-Prediction POINT_PENDING 저장
+Market status를 공유 락(FOR SHARE)으로 재확인
+→ Prediction POINT_PENDING 저장
 → 커밋
 
 [트랜잭션 밖]
@@ -683,6 +684,21 @@ Quote API는 Prediction을 생성하지 않으므로 `POINT_PENDING`, `FAILED`, 
 | 재시도 | X |
 | 관련 ErrorCode | MARKET_NOT_ACTIVE 또는 MARKET_CLOSED |
 | HTTP Status | 409 |
+
+---
+
+### 4-3-1. 예측 생성과 무효 처리·결과 확정이 겹치는 경우
+
+| 항목 | 내용 |
+|---|---|
+| 발생 시점 | 트랜잭션 A가 Market status를 확인한 뒤 Prediction을 기록하기 전 |
+| 위험 | 닫힌 Market에 POINT_PENDING이 생기고 포인트만 차감된다. 가격 확정과 대사는 Market status 때문에 건너뛰고, 환불·정산은 `CONFIRMED`만 대상으로 삼아 복구되지 않는다 |
+| 방어 수단 | Prediction을 기록하기 직전에(새 예측, FAILED 재시도 모두) Market row를 `FOR SHARE`로 읽어 status를 재확인하고 커밋까지 락을 유지한다 |
+| 무효 처리·결과 확정이 먼저 끝난 경우 | Prediction 기록·포인트 차감 없이 409 `MARKET_NOT_ACTIVE` |
+| 예측이 먼저 락을 잡은 경우 | 무효 처리·결과 확정이 커밋을 기다렸다가 미확정 Prediction을 보고 409 `MARKET_INVALID_STATUS` |
+| 검증 | `PredictionMarketCloseRaceTest` (mysqlit) |
+
+락 순서는 트랜잭션 B와 같은 Market → Prediction이다. 이미 이 상태로 남은 Prediction은 자동으로 복구되지 않으므로 관리자 문제 Market 조회(`PREDICTION_RECONCILE`)로 찾아 처리한다.
 
 ---
 

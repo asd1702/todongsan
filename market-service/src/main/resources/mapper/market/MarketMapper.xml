@@ -992,6 +992,15 @@
         FOR UPDATE
     </select>
 
+    <!-- H2는 FOR SHARE를 지원하지 않아 MySQL 전용 실행 주석으로 쓴다. 잠금은 PredictionMarketCloseRaceTest(mysqlit)가 확인한다 -->
+    <select id="lockMarketStatusForShare" resultType="com.todongsan.marketservice.market.type.MarketStatus">
+        SELECT status
+        FROM market
+        WHERE id = #{marketId}
+          AND deleted_at IS NULL
+        /*!80001 FOR SHARE */
+    </select>
+
     <select id="lockOptionsByMarketId" resultType="com.todongsan.marketservice.market.entity.MarketOption">
         SELECT *
         FROM market_option

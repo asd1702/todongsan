@@ -11,6 +11,8 @@
 set -euo pipefail
 
 S="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../lib/target.sh
+. "$S/../lib/target.sh"
 OUT="$S/../../../reports/bench/settlement"
 CSV="$OUT/sweep-combo-results.csv"
 STAGES="$OUT/stage-breakdown.csv"
@@ -19,11 +21,11 @@ LOG="$OUT/sweep-combo.log"
 ROUNDS="${SWEEP_ROUNDS:-3}"
 WARMUP_N="${SWEEP_WARMUP_N:-1000}"
 COMBOS="${SWEEP_COMBOS:-100:3 200:3 200:6 200:12}"
-CONNECT="localhost:18083"
+CONNECT="$BENCH_CONNECT_URL"
 CONNECTORS="market-outbox memberpoint-outbox"
 BS="--bootstrap-server localhost:29092"
 REQ_TOPICS="market.settlement-payout-requests market.refund-requests"
-k() { MSYS_NO_PATHCONV=1 docker exec kafka "/opt/kafka/bin/$@"; }
+k() { bench_kafka "$@"; }
 log() { echo "[$(date '+%F %T')] $*" | tee -a "$LOG"; }
 
 wait_connectors() {
@@ -70,7 +72,7 @@ set_partitions() {
     [ "$(partitions_of "$t")" = "$n" ] || { log "cannot set $t to $n partitions"; return 1; }
     log "topic $t → partitions $n"
   done
-  if [ "$changed" = 1 ]; then docker restart kafka-connect > /dev/null; sleep 5; wait_connectors; fi
+  if [ "$changed" = 1 ]; then bench_docker kafka restart kafka-connect > /dev/null; sleep 5; wait_connectors; fi
 }
 
 restore_all() {
@@ -83,7 +85,7 @@ restore_all() {
   done
   sleep 3; wait_connectors
   "$S/apps.sh" start async member_id > /dev/null
-  docker exec -e MYSQL_PWD=memberpoint-root-local-password member-point-mysql mysql -uroot -e \
+  bench_mysql mp -e \
     "UPDATE performance_schema.setup_instruments SET ENABLED='NO', TIMED='NO' WHERE NAME IN ('wait/synch/mutex/innodb/log_files_mutex','wait/synch/mutex/innodb/log_writer_mutex');" 2> /dev/null
   log "=== restored. done"
 }

@@ -9,8 +9,10 @@ OUT="$DIR/../../../reports/bench/resilience/$run-m$markets-r$rate"
 mkdir -p "$OUT"
 . "$DIR/../settlement/ids.sh"
 base=$((900000 + run * 100)); obase=$((910000 + run * 200))
-mq() { MSYS_NO_PATHCONV=1 docker exec -i -e MYSQL_PWD="${MARKET_MYSQL_ROOT_PASSWORD:-market-root-local-password}" market-mysql mysql -uroot -N market "$@" 2>/dev/null; }
-mpq() { MSYS_NO_PATHCONV=1 docker exec -i -e MYSQL_PWD="${MEMBERPOINT_MYSQL_ROOT_PASSWORD:-memberpoint-root-local-password}" member-point-mysql mysql -uroot -N memberpoint "$@" 2>/dev/null; }
+# shellcheck source=../lib/target.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/target.sh"
+mq() { bench_mysql market -N market "$@" 2>/dev/null; }
+mpq() { bench_mysql mp -N memberpoint "$@" 2>/dev/null; }
 mpq -e "UPDATE member SET point_balance = 1000000.00 WHERE id BETWEEN $((MEMBER_BASE + 1)) AND $((MEMBER_BASE + MEMBER_POOL_MAX));"
 {
   for j in $(seq 0 $((markets - 1))); do
@@ -26,17 +28,17 @@ mpq -e "UPDATE member SET point_balance = 1000000.00 WHERE id BETWEEN $((MEMBER_
   done
 } | mq
 
-metric() { curl -s -m 1 "localhost:8082/actuator/metrics/$1" | grep -oE '"value":[0-9.]+' | head -1 | cut -d: -f2 || true; }
+metric() { curl -s -m 1 "$BENCH_MARKET_URL/actuator/metrics/$1" | grep -oE '"value":[0-9.]+' | head -1 | cut -d: -f2 || true; }
 ( while true; do
     echo "$(date +%s%3N),$(metric tomcat.threads.busy),$(metric hikaricp.connections.active),$(metric hikaricp.connections.pending)"; sleep 1
   done ) > "$OUT/threads.csv" &
 sampler=$!
 trap 'kill $sampler 2>/dev/null || true' EXIT
 
-MSYS_NO_PATHCONV=1 docker run --rm --name "multi-market-$run" -v "$(cygpath -m "$DIR/k6"):/scripts:ro" -v "$(cygpath -m "$OUT"):/out" \
-  grafana/k6:latest run --quiet --out json=/out/k6.json -e MARKET_BASE="$base" -e OPTION_BASE="$obase" \
-  -e MARKET_COUNT="$markets" -e MEMBER_BASE="$MEMBER_BASE" -e RATE="$rate" /scripts/multi-market.js > "$OUT/k6.log" 2>&1 || echo "k6 exit $?"
+bench_record_env "$OUT/env.txt"
+bench_k6 "multi-market-$run" "$DIR/k6" "$OUT" multi-market.js -e MARKET_BASE="$base" -e OPTION_BASE="$obase" \
+  -e MARKET_COUNT="$markets" -e MEMBER_BASE="$MEMBER_BASE" -e RATE="$rate" > "$OUT/k6.log" 2>&1 || echo "k6 exit $?"
 
-java -Dstdout.encoding=UTF-8 "$(cygpath -m "$DIR/StallAnalyze.java")" "$(cygpath -m "$OUT/k6.json")" "$(cygpath -m "$OUT/threads.csv")" 0 0 \
+java -Dstdout.encoding=UTF-8 "$(native_path "$DIR/StallAnalyze.java")" "$(native_path "$OUT/k6.json")" "$(native_path "$OUT/threads.csv")" 0 0 \
   > "$OUT/analysis.txt"
 grep SUMMARY "$OUT/analysis.txt"

@@ -1253,6 +1253,8 @@ Content-Type: application/json
    - status == ACTIVE 이지만 closeAt <= now → MARKET_CLOSED
 3. 선택지 검증
 4. `(market_id, member_id)` 기준 기존 Prediction row 락 조회
+   - 5·6단계로 기록하기 직전에 Market status를 `FOR SHARE`로 재확인하고 커밋까지 락 유지
+   - 그 사이 무효 처리·결과 확정이 끝났으면 MARKET_NOT_ACTIVE (기록·차감 없음)
 5. 기존 Prediction이 없으면 POINT_PENDING Prediction 저장
    - attemptNo = 1
    - pointAmount 저장

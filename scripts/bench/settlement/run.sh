@@ -7,7 +7,8 @@
 # 순서: health 확인 → seed → 락 지표(전) → DB 폴러 시작 → k6(load + settle) → 폴러 완료 대기
 #       → 락 지표(후) → verify.sh → Analyze.java → results.csv 한 줄 추가
 #
-# 시각은 모두 Docker VM 시계 기준이다 (k6 컨테이너와 DB 컨테이너 안 폴러가 같은 커널 시계를 쓴다).
+# 시각은 모두 k6와 같은 시계 기준이다 (local: k6 컨테이너와 DB 컨테이너 안 폴러가 같은 Docker VM 시계,
+# aws: k6와 폴러가 모두 loadgen에서 돈다). 실행 대상은 scripts/bench/lib/target.sh.
 set -euo pipefail
 export MSYS_NO_PATHCONV=1
 
@@ -20,8 +21,8 @@ RESULTS="$OUT/results.csv"
 PRE="5s"
 DURATION="${BENCH_K6_DURATION:-60s}"
 POLL_TIMEOUT_SEC="${BENCH_POLL_TIMEOUT_SEC:-300}"
-MARKET_PW="${MARKET_MYSQL_ROOT_PASSWORD:-market-root-local-password}"
-MP_PW="${MEMBERPOINT_MYSQL_ROOT_PASSWORD:-memberpoint-root-local-password}"
+# shellcheck source=../lib/target.sh
+. "$ROOT/scripts/bench/lib/target.sh"
 
 [ -f "$STATE" ] || { echo "앱 상태 없음: apps.sh start 먼저" >&2; exit 1; }
 # shellcheck disable=SC1090
@@ -32,57 +33,47 @@ pid_lo=$(pred_lo "$run"); pid_hi=$(pred_hi "$run")
 RUN_DIR="$OUT/runs/$(date +%Y%m%d-%H%M%S)-run$run-$MODE-$KEY-n$n"
 mkdir -p "$RUN_DIR"
 
-mysql_q() { # mysql_q <container> <password> <db> <sql>
-  docker exec -i -e MYSQL_PWD="$2" "$1" mysql -uroot -N "$3" -e "$4" 2>/dev/null
+mysql_q() { # mysql_q <market|mp> <db> <sql>
+  bench_mysql "$1" -N "$2" -e "$3" 2>/dev/null
 }
-lock_stats() { # lock_stats <container> <password> → "waits time_ms deadlocks commits"
-  mysql_q "$1" "$2" information_schema "
+lock_stats() { # lock_stats <market|mp> → "waits time_ms deadlocks commits"
+  mysql_q "$1" information_schema "
     SELECT (SELECT VARIABLE_VALUE FROM performance_schema.global_status WHERE VARIABLE_NAME = 'Innodb_row_lock_waits'),
            (SELECT VARIABLE_VALUE FROM performance_schema.global_status WHERE VARIABLE_NAME = 'Innodb_row_lock_time'),
            (SELECT COUNT FROM information_schema.INNODB_METRICS WHERE NAME = 'lock_deadlocks'),
            (SELECT COUNT_STAR FROM performance_schema.events_statements_summary_global_by_event_name
              WHERE EVENT_NAME = 'statement/sql/commit');" | tr '\t' ' '
 }
-poll() { # poll <container> <password> <db> <sql: 조건 충족 시 1> → 완료 시각(epoch ms, VM 시계) 또는 timeout
-  docker exec -i -e MYSQL_PWD="$2" "$1" sh -s <<EOF
-deadline=\$((\$(date +%s) + $POLL_TIMEOUT_SEC))
-while [ \$(date +%s) -lt \$deadline ]; do
-  if [ "\$(mysql -uroot -N $3 -e "$4" 2>/dev/null)" = "1" ]; then date +%s%3N; exit 0; fi
-  sleep 0.05
-done
-echo timeout
-EOF
-}
 
 echo "== run=$run mode=$MODE key=$KEY N=$n rate=$rate ${label:+label=$label}"
 "$ROOT/scripts/cdc/health.sh" > "$RUN_DIR/health-before.txt" || { cat "$RUN_DIR/health-before.txt"; echo "파이프라인 점검 실패" >&2; exit 1; }
+cp "$OUT/env.txt" "$RUN_DIR/env.txt" 2>/dev/null || bench_record_env "$RUN_DIR/env.txt"
+echo "VERSION=${VERSION:-n/a}" >> "$RUN_DIR/env.txt"
 "$DIR/seed.sh" market "$run" "$n" | tee "$RUN_DIR/seed.txt"
 losers=$(awk -F'losers=' '{split($2, a, " "); print a[1]}' "$RUN_DIR/seed.txt")
 
-read -r mp_w0 mp_t0 mp_d0 mp_c0 <<< "$(lock_stats member-point-mysql "$MP_PW")"
-read -r mk_w0 mk_t0 mk_d0 mk_c0 <<< "$(lock_stats market-mysql "$MARKET_PW")"
+read -r mp_w0 mp_t0 mp_d0 mp_c0 <<< "$(lock_stats mp)"
+read -r mk_w0 mk_t0 mk_d0 mk_c0 <<< "$(lock_stats market)"
 
-poll member-point-mysql "$MP_PW" memberpoint \
-  "SELECT COUNT(*) >= $n FROM point_history WHERE type = 'SETTLE_MARKET' AND reference_type = 'MARKET_PREDICTION' AND reference_id BETWEEN $pid_lo AND $pid_hi" \
+bench_poll mp memberpoint \
+  "SELECT COUNT(*) >= $n FROM point_history WHERE type = 'SETTLE_MARKET' AND reference_type = 'MARKET_PREDICTION' AND reference_id BETWEEN $pid_lo AND $pid_hi" "$POLL_TIMEOUT_SEC" \
   > "$RUN_DIR/mp_done" &
 mp_poller=$!
-poll market-mysql "$MARKET_PW" market "SELECT status = 'SETTLED' FROM market WHERE id = $market_id" > "$RUN_DIR/market_done" &
+bench_poll market market "SELECT status = 'SETTLED' FROM market WHERE id = $market_id" "$POLL_TIMEOUT_SEC" > "$RUN_DIR/market_done" &
 market_poller=$!
 
-docker run --rm --name "bench-k6-run$run" \
-  -v "$(cygpath -m "$DIR/k6"):/scripts:ro" -v "$(cygpath -m "$RUN_DIR"):/out" \
-  grafana/k6:latest run --quiet --out json=/out/k6.json \
+bench_k6 "bench-k6-run$run" "$DIR/k6" "$RUN_DIR" settlement.js \
   -e RUN="$run" -e N="$n" -e RATE="$rate" -e DURATION="$DURATION" -e PRE="$PRE" -e REFERENCE_ID="$pid_hi" \
-  /scripts/settlement.js > "$RUN_DIR/k6.log" 2>&1 || echo "k6 exit $? (log: $RUN_DIR/k6.log)"
+  > "$RUN_DIR/k6.log" 2>&1 || echo "k6 exit $? (log: $RUN_DIR/k6.log)"
 
 wait "$mp_poller" "$market_poller" || true
 mp_done="$(tr -d '\r\n' < "$RUN_DIR/mp_done")"; market_done="$(tr -d '\r\n' < "$RUN_DIR/market_done")"
 
-read -r mp_w1 mp_t1 mp_d1 mp_c1 <<< "$(lock_stats member-point-mysql "$MP_PW")"
-read -r mk_w1 mk_t1 mk_d1 mk_c1 <<< "$(lock_stats market-mysql "$MARKET_PW")"
+read -r mp_w1 mp_t1 mp_d1 mp_c1 <<< "$(lock_stats mp)"
+read -r mk_w1 mk_t1 mk_d1 mk_c1 <<< "$(lock_stats market)"
 
 if "$DIR/verify.sh" "$run" > "$RUN_DIR/verify.txt"; then verify=PASS; else verify=FAIL; fi
-java "$(cygpath -m "$DIR/Analyze.java")" "$(cygpath -m "$RUN_DIR/k6.json")" "${mp_done:-timeout}" "${market_done:-timeout}" > "$RUN_DIR/analysis.txt"
+java "$(native_path "$DIR/Analyze.java")" "$(native_path "$RUN_DIR/k6.json")" "${mp_done:-timeout}" "${market_done:-timeout}" > "$RUN_DIR/analysis.txt"
 settle_status="$(grep -oE 'settlementStatus[^A-Z]*[A-Z_]+' "$RUN_DIR/k6.log" | head -1 | grep -oE '[A-Z_]+$' || echo NA)"
 cat "$RUN_DIR/analysis.txt"
 

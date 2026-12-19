@@ -181,6 +181,9 @@ public interface MarketMapper {
 
     Market lockMarketById(@Param("marketId") long marketId);
 
+    /** 마켓 row를 공유 잠금으로 읽어 최신 상태를 돌려준다. 예측 생성끼리는 막지 않고, 상태를 바꾸는 트랜잭션만 막는다. */
+    MarketStatus lockMarketStatusForShare(@Param("marketId") long marketId);
+
     List<MarketOption> lockOptionsByMarketId(@Param("marketId") long marketId);
 
     void updateMarketTotalPool(

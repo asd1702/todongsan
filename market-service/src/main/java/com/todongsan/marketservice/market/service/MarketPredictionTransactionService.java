@@ -63,6 +63,7 @@ public class MarketPredictionTransactionService {
             return retryFailedPrediction(prediction, option, request, idempotencyKey, now);
         }
 
+        holdActiveMarket(marketId);
         prediction = new MarketPrediction();
         prediction.setMarketId(marketId);
         prediction.setOptionId(option.getId());
@@ -90,6 +91,7 @@ public class MarketPredictionTransactionService {
         if (prediction.getStatus() != PredictionStatus.FAILED) {
             throw new CustomException(MarketErrorCode.MARKET_ALREADY_PREDICTED);
         }
+        holdActiveMarket(prediction.getMarketId());
         int nextAttemptNo = prediction.getAttemptNo() + 1;
         int updatedRows = marketMapper.retryFailedPrediction(
                 prediction.getId(),
@@ -103,6 +105,18 @@ public class MarketPredictionTransactionService {
             throw new CustomException(MarketErrorCode.MARKET_ALREADY_PREDICTED);
         }
         return marketMapper.selectPredictionById(prediction.getId());
+    }
+
+    /**
+     * POINT_PENDING을 기록하기 직전에 마켓 상태를 공유 잠금으로 다시 확인하고 커밋까지 유지한다.
+     * 앞의 상태 확인은 잠금 없는 조회라, 그 뒤에 무효 처리·결과 확정이 끝나면 닫힌 마켓에 예측이 생겨 포인트만 차감된다.
+     * 상태가 이미 바뀌었으면 차감 전에 거절한다. 아니면 무효 처리·결과 확정이 이 커밋을 기다렸다가 미확정 예측을 보고 거절한다.
+     * 잠금 순서는 예측 확정(TX2)과 같은 마켓 → 예측이다 (MARKET_FAILURE_SCENARIO.md §3-1).
+     */
+    private void holdActiveMarket(long marketId) {
+        if (marketMapper.lockMarketStatusForShare(marketId) != MarketStatus.ACTIVE) {
+            throw new CustomException(MarketErrorCode.MARKET_NOT_ACTIVE);
+        }
     }
 
     private String pointSpendIdempotencyKey(String idempotencyKey, int attemptNo) {

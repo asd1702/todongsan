@@ -46,7 +46,7 @@
 | ID | 스크립트 | 조건 | 반복 | 대략 소요 |
 |---|---|---|---|---|
 | T3-a | `settlement/suite.sh` | N=1,000, spend 50 rps, sync / async | 각 5회 + warmup | 40분 |
-| T3-b | `settlement/run.sh` | N=10,000, `85a05c7` / HEAD 번갈아 | 각 5회 + warmup(N=10,000, 버림) | 1.5시간 (before 1회 약 2분 이상) |
+| T3-b | `settlement/run.sh` | N=10,000, `85a05c7` / HEAD 번갈아 | 각 5회 + warmup(N=1,000, 버림. 로컬 ⑨와 같음) | 1.5시간 (before 1회 약 2분 이상) |
 | T4-a | `resilience/sweep-admission.sh` 변형 | 인기 50/s + 다른 마켓 5/s + 조회 10/s | 각 5회 | 40분 |
 | T4-b | `resilience/sweep-batch.sh` | 인기 100/s, off·8/16 / on·16/24 | 각 5회 | 40분 |
 | T4-c | `resilience/sweep-cb.sh` | 25/s, MP 30초 정지, A / B | 각 5회 | 40분 |
@@ -214,6 +214,8 @@ infra/aws/
 ## 6. 실행 절차
 
 ```text
+묶음 러너 [`infra/aws/lab/files/phase.sh`](../../infra/aws/lab/files/phase.sh)가 아래 명령을 묶음(t3a·t3b·fault·t4a·t4b·t4a2·t4c·t4d)으로 돌리고, verify FAIL이면 멈춘다. 2026-12-15 실행 기록은 결과 문서 §7.
+
 0. (최초 1회) bootstrap apply → ECR·S3·Budgets
 1. lab apply (약 5분, 부팅 스크립트 3~5분 더) → loadgen에 ~/lab/bench.env.aws
 2. SSM으로 loadgen 접속 → ~/lab/check.sh: 두 DB 설정값, Connect, 시계, 도구 버전
@@ -249,7 +251,7 @@ BENCH_CONFIGS="sync na;async member_id" $S/suite.sh 5 50 1000
 for i in 1 2 3 4 5; do
   for v in 85a05c7 "$AFTER"; do
     BENCH_APP_VERSION=$v $S/apps.sh start async member_id > /dev/null
-    $S/cleanup.sh run 1 > /dev/null; $S/run.sh 1 10000 50 "warmup-$v" > /dev/null   # 재기동 직후 1회는 버린다
+    $S/cleanup.sh run 1 > /dev/null; $S/run.sh 1 1000 50 "warmup-$v" > /dev/null    # 재기동 직후 1회는 버린다 (로컬 ⑨와 같이 N=1,000)
     $S/cleanup.sh run 2 > /dev/null; BENCH_POLL_TIMEOUT_SEC=900 $S/run.sh 2 10000 50 "t3b-$v-r$i" | tail -1
   done
 done
@@ -265,8 +267,8 @@ SWEEP_BATCH_CONFIGS="$(for i in 1 2 3 4 5; do printf 'before:false:50:0:0 after:
 SWEEP_RATE=100 SWEEP_BATCH_CONFIGS="$(for i in 1 2 3 4 5; do printf 'off816:false:50:8:16 on1624:true:50:16:24 '; done)" $R/sweep-batch.sh 301
 #   T4-c MP 30초 정지: 서킷 끔·5초 / 켬·2초. 입장 한도·묶음은 꺼서 ⑳(커밋 0691c1a)과 같은 조건으로
 SWEEP_EXTRA_ARGS="$OFF" SWEEP_CB_CONFIGS="$(for i in 1 2 3 4 5; do printf 'A-off-5s:false:5000:25 B-on-2s:true:2000:25 '; done)" $R/sweep-cb.sh 401
-#   T4-d 확정 트랜잭션 시간 분해 (환경 차이 설명용, ㉔와 같은 조건: 묶음 끔)
-ONLY_MARKET=1 MARKET_APP_ARGS="--management.endpoints.web.exposure.include=health,metrics --server.tomcat.mbeanregistry.enabled=true $OFF" $S/apps.sh start async member_id
+#   T4-d 확정 트랜잭션 시간 분해 (환경 차이 설명용, ㉔ 9fd91d2와 같은 조건: 묶음 없음, 입장 한도 8/16)
+ONLY_MARKET=1 MARKET_APP_ARGS="--management.endpoints.web.exposure.include=health,metrics --server.tomcat.mbeanregistry.enabled=true --market.prediction.batch-confirm.enabled=false --market.prediction.admission.max-in-flight-per-market=8 --market.prediction.admission.max-in-flight-total=16" $S/apps.sh start async member_id
 for i in 1 2 3; do $R/confirm-breakdown.sh $((500 + i)) 10; $R/confirm-breakdown.sh $((510 + i)) 25; done
 
 # 8. 결과 올리기
@@ -291,18 +293,18 @@ for i in 1 2 3; do $R/confirm-breakdown.sh $((500 + i)) 10; $R/confirm-breakdown
 
 ## 8. 포폴 반영 방식
 
-주요 성과 표를 이렇게 바꾼다 (값은 측정 후 채움).
+측정 결과: **[AWS_BENCH_RESULTS.md](AWS_BENCH_RESULTS.md)** (2026-12-15). 주요 성과 표는 이렇게 바꾼다.
 
 | 지표 | 로컬 (Docker Desktop) | AWS (EC2, 5회 중앙값) | 무엇이 바뀌었나 |
 |---|---|---|---|
-| 1만 명 정산 완료 | 109초 → 약 5초 | ? → ? | … |
-| 정산 중 다른 사용자 차감 p95 | 3.5초 → 55ms | ? → ? | … |
-| 몰림 시 조회 p95 | 30초 → 13ms | ? → ? | … |
-| 인기 마켓 처리량 | 19 → 38건/s | ? → ? | … |
+| 1만 명 정산 완료 | 109.7초 → 4.4초 | 23.1초 → 4.3초 (5.4배) | after는 같고 before가 달라짐: before는 지급 1건마다 COMMIT해서, COMMIT이 2.1배 비싼 로컬에서 더 느렸다 |
+| 정산 중 승자의 차감 p95 | 3.5초 → 55ms | 529ms → 15ms (약 35배) | sync의 절대 지연이 1/7로 줄어 배수가 작아짐 |
+| 몰림 시 조회 p95 | 30초 → 13ms (50/s) | 8.9초 → 2ms (300/s) | 마켓 한계가 27/s → 170/s라 부하를 한계의 약 2배로 맞춤 |
+| 인기 마켓 처리량 | 19.6 → 37.8건/s (1.93배) | 153.7 → 294.8건/s (1.92배) | 잠금 시간 중 COMMIT 비중이 같아(53~63%) 배수가 같음 |
 
 실험 환경 표에 다음을 추가한다: 호스트 구성(6대, 타입), COMMIT 지연과 RTT(로컬 vs AWS), 반복 횟수, "Terraform으로 구성, 측정 후 삭제". **"실배포"나 "운영"이라고 쓰지 않는다.**
 
-회고의 아쉬운 점 중 "로컬 환경", "반복 부족"은 이 작업의 결과로 고쳐 쓴다. 수치가 달라졌다면 **왜 달라졌는지**(예: commit이 짧아져 병목이 왕복으로 옮겨 감)를 한 단락으로 남긴다.
+회고의 아쉬운 점 중 "로컬 환경", "반복 부족"은 이 작업의 결과로 고쳐 쓴다. 수치가 왜 달라졌는지는 결과 문서 §5에 있다.
 
 ## 9. 위험과 미결정
 

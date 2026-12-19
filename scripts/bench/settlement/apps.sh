@@ -46,9 +46,12 @@ wait_mp_ready() {
   for _ in $(seq 1 120); do
     code=$(curl -s -o /dev/null -w '%{http_code}' "$BENCH_MP_URL/actuator/health/readiness" || true)
     if [ "$code" = 200 ]; then return 0; fi
-    if [ "$code" = 404 ]; then
-      curl -s "$BENCH_MP_URL/actuator/health" | grep -q '"UP"' && { echo "member-point: no readiness probe (older version), health UP"; return 0; }
-    fi
+    case "$code" in
+      404) # readiness 프로브가 생기기 전 버전 → health UP으로 대신
+        curl -s "$BENCH_MP_URL/actuator/health" | grep -q '"UP"' && { echo "member-point: no readiness probe (older version), health UP"; return 0; } ;;
+      401|403) # actuator가 인증 뒤에 있던 버전 (예: 85a05c7) → 앞의 Started 로그로 판정
+        echo "member-point: actuator secured (older version), started log only"; return 0 ;;
+    esac
     sleep 0.5
   done
   echo "member-point readiness not UP" >&2; exit 1

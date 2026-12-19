@@ -13,7 +13,9 @@ run="${1:?run}"; rate="${2:?rate}"
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 OUT="$DIR/../../../reports/bench/resilience/$run-confirm-r$rate"
 mkdir -p "$OUT"
-mq() { MSYS_NO_PATHCONV=1 docker exec -i -e MYSQL_PWD="${MARKET_MYSQL_ROOT_PASSWORD:-market-root-local-password}" market-mysql mysql -uroot -N "$@" 2>/dev/null; }
+# shellcheck source=../lib/target.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/target.sh"
+mq() { bench_mysql market -N "$@" 2>/dev/null; }
 
 mq -e "UPDATE performance_schema.setup_consumers SET ENABLED='YES' WHERE NAME IN ('events_statements_history_long');
        TRUNCATE TABLE performance_schema.events_statements_history_long;"

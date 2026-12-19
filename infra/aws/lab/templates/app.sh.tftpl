@@ -1,0 +1,15 @@
+# ── 앱 호스트 ───────────────────────────────────────────────────────────────
+# 앱은 부팅 때 띄우지 않는다. 실험 스크립트가 버전(이미지 태그)과 설정을 골라 띄운다.
+# ECR 인증은 credential helper가 인스턴스 역할로 처리한다 (docker login 불필요).
+
+dnf install -y amazon-ecr-credential-helper
+for home in /root /home/ec2-user; do
+  install -d "$home/.docker"
+  cat > "$home/.docker/config.json" <<'EOF'
+{ "credHelpers": { "${ecr_registry}": "ecr-login" } }
+EOF
+done
+chown -R ec2-user:ec2-user /home/ec2-user/.docker
+
+# 실험용 이미지의 베이스를 미리 받아 둔다 (files/Dockerfile.lab)
+docker pull eclipse-temurin:21-jre || true

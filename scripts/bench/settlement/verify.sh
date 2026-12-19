@@ -17,8 +17,10 @@ market_id=$((MARKET_BASE + run))
 pid_lo=$(pred_lo "$run")
 pid_hi=$(pred_hi "$run")
 
-mq() { docker exec -i market-mysql mysql -uroot -p"${MARKET_MYSQL_ROOT_PASSWORD:-market-root-local-password}" market -N "$@" 2>/dev/null; }
-pq() { docker exec -i member-point-mysql mysql -uroot -p"${MEMBERPOINT_MYSQL_ROOT_PASSWORD:-memberpoint-root-local-password}" memberpoint -N "$@" 2>/dev/null; }
+# shellcheck source=../lib/target.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/target.sh"
+mq() { bench_mysql market market -N "$@" 2>/dev/null; }
+pq() { bench_mysql mp memberpoint -N "$@" 2>/dev/null; }
 
 fail=0
 check() { # check <이름> <기대> <실제>

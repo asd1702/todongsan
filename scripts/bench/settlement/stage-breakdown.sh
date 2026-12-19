@@ -19,7 +19,9 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 OUT="$DIR/../../../reports/bench/settlement"
 . "$DIR/ids.sh"
 market_id=$((MARKET_BASE + run))
-pq() { docker exec -i -e MYSQL_PWD="${MEMBERPOINT_MYSQL_ROOT_PASSWORD:-memberpoint-root-local-password}" member-point-mysql mysql -uroot -N memberpoint "$@" 2>/dev/null; }
+# shellcheck source=../lib/target.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/target.sh"
+pq() { bench_mysql mp -N memberpoint "$@" 2>/dev/null; }
 
 run_dir="$OUT/runs/$(awk -F, -v r="$run" '$5 == r {d=$33} END {print d}' "$OUT/results.csv")"
 [ -d "$run_dir" ] || { echo "no run dir for run $run" >&2; exit 1; }

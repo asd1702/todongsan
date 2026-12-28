@@ -68,12 +68,12 @@ cloud-init status --wait        # 부팅 스크립트 완료 대기 (로그: /va
 ## 4. 앱 이미지 빌드
 
 ```bash
-~/lab/build-images.sh main 85a05c7 e6d1505
+~/lab/build-images.sh main 35c85f8 b904e94
 ```
 
 - 커밋마다 bootJar를 빌드해서 **Temurin 21 JRE** 이미지(`~/lab/Dockerfile.lab`)로 ECR에 올린다. 로컬 실험과 같은 런타임이다. 레포 Dockerfile은 JRE 17이라 쓰지 않는다.
 - 태그는 커밋 sha다. 이미 올라간 sha는 건너뛴다.
-- `85a05c7`은 1만 명 정산 before(MP 배치화 직전), `e6d1505`은 인기 마켓 before 교차 확인용이다.
+- `35c85f8`은 1만 명 정산 before(MP 배치화 직전), `b904e94`은 인기 마켓 before 교차 확인용이다.
 
 ## 5. 앱 기동·커넥터 등록·실험
 

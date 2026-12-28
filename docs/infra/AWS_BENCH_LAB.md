@@ -1,6 +1,6 @@
 # 동네대전 Market — AWS 재측정 환경 구성안
 
-작성 2026-12-15 · 기준 커밋 `cd2af47` (main HEAD)
+작성 2026-12-15 · 기준 커밋 `a2a378d` (main HEAD)
 
 ## 0. 목표와 원칙
 
@@ -23,22 +23,22 @@
 | 실험 | before | after | 근거 |
 |---|---|---|---|
 | T3-a 정산 중 사용자 간섭 | HEAD, `MARKET_POINT_TRANSPORT_MODE=sync` | HEAD, `async` + `member_id` | `apps.sh start sync\|async` |
-| T3-b 1만 명 정산 시간 | **커밋 `85a05c7`** (MP 배치화 `aebaf0e` 직전) | HEAD | 결과 ⑨ 109초 = 배치화 전. 끄는 플래그 없음 |
+| T3-b 1만 명 정산 시간 | **커밋 `35c85f8`** (MP 배치화 `f06f509` 직전) | HEAD | 결과 ⑨ 109초 = 배치화 전. 끄는 플래그 없음 |
 | T4-a 인기 마켓 몰림 | HEAD, 입장 한도 `0/0`, 묶음 끔 | HEAD 기본값 (16/24, 묶음 켬) | 결과 ⑲ run1, ㉒, ㉕ |
 | T4-b 인기 마켓 처리량 | HEAD, 묶음 끔 + 8/16 | HEAD, 묶음 켬 + 16/24 | 결과 ㉕ 19.6 → 37.8/s |
 | T4-c MP 정지 후 회복 | HEAD, 서킷 끔 + readTimeout 5초 | HEAD, 서킷 켬 + 2초 | 결과 ⑳ A vs B, `sweep-cb.sh`. 둘 다 입장 한도·묶음을 꺼서(`SWEEP_EXTRA_ARGS`) ⑳ 당시 조건과 맞춘다 |
 | T4-d 확정 TX 시간 분해 | — | HEAD, 10/s · 25/s | 결과 ㉔ commit 55~63%. **환경 차이 설명용** |
 
-- `85a05c7`과 HEAD 사이에 Flyway 마이그레이션 변경은 없다(`git diff --stat`으로 확인). 같은 DB 스키마로 두 버전을 모두 돌릴 수 있다. 계약 스키마는 v2(chunk)만 추가됐고 기본값이 item(v1)이라 영향이 없다.
-- 확인용: T4-a before를 플래그로 재현한 값이 원래 코드와 같은지 **커밋 `e6d1505`로 1회 교차 확인**한다.
-- `85a05c7` 당시 redo log는 100MB였다(2GB 변경 `18d91e4`는 그 뒤). AWS에서는 **두 버전 모두 2GB**로 맞추고, 문서에 이 차이를 밝힌다.
+- `35c85f8`과 HEAD 사이에 Flyway 마이그레이션 변경은 없다(`git diff --stat`으로 확인). 같은 DB 스키마로 두 버전을 모두 돌릴 수 있다. 계약 스키마는 v2(chunk)만 추가됐고 기본값이 item(v1)이라 영향이 없다.
+- 확인용: T4-a before를 플래그로 재현한 값이 원래 코드와 같은지 **커밋 `b904e94`로 1회 교차 확인**한다.
+- `35c85f8` 당시 redo log는 100MB였다(2GB 변경 `10ec1e0`는 그 뒤). AWS에서는 **두 버전 모두 2GB**로 맞추고, 문서에 이 차이를 밝힌다.
 
 ### 1.2 다시 재지 않는 것
 
 | 실험 | 처리 | 이유 |
 |---|---|---|
 | T1 대사·펜싱 | AWS에서 `fault.sh` 시나리오 1회씩, verify PASS만 확인 | 정합성 결과는 환경과 무관 |
-| T2 데드락 | 생략. 여유가 있으면 `b992164^` vs `b992164` 1회 | 잠금 순서 문제라 어디서든 재현. 원래 실험이 tmpfs DB와 JVM 내부 부하라 AWS로 옮길 이유가 약함 |
+| T2 데드락 | 생략. 여유가 있으면 `f32814c^` vs `f32814c` 1회 | 잠금 순서 문제라 어디서든 재현. 원래 실험이 tmpfs DB와 JVM 내부 부하라 AWS로 옮길 이유가 약함 |
 | T3 장애 주입 (DB 150초, MP DB, Connect 정지) | 각 1회, verify PASS 확인 | 정합성 확인용 |
 
 ### 1.3 실행 매트릭스
@@ -46,7 +46,7 @@
 | ID | 스크립트 | 조건 | 반복 | 대략 소요 |
 |---|---|---|---|---|
 | T3-a | `settlement/suite.sh` | N=1,000, spend 50 rps, sync / async | 각 5회 + warmup | 40분 |
-| T3-b | `settlement/run.sh` | N=10,000, `85a05c7` / HEAD 번갈아 | 각 5회 + warmup(N=1,000, 버림. 로컬 ⑨와 같음) | 1.5시간 (before 1회 약 2분 이상) |
+| T3-b | `settlement/run.sh` | N=10,000, `35c85f8` / HEAD 번갈아 | 각 5회 + warmup(N=1,000, 버림. 로컬 ⑨와 같음) | 1.5시간 (before 1회 약 2분 이상) |
 | T4-a | `resilience/sweep-admission.sh` 변형 | 인기 50/s + 다른 마켓 5/s + 조회 10/s | 각 5회 | 40분 |
 | T4-b | `resilience/sweep-batch.sh` | 인기 100/s, off·8/16 / on·16/24 | 각 5회 | 40분 |
 | T4-c | `resilience/sweep-cb.sh` | 25/s, MP 30초 정지, A / B | 각 5회 | 40분 |
@@ -145,7 +145,7 @@
 추가한 것:
 
 - `apps.sh`: `BENCH_APP_VERSION=<sha>`로 띄울 이미지 버전을 고른다(기본: 스크립트 저장소 HEAD). `apps.state`에 `TARGET`·`VERSION`을 남기고, `build`는 aws에서 ECR 이미지가 있는지만 확인한다.
-- `apps.sh`: MP readiness가 404면(워밍업이 생기기 전 버전, 예: `85a05c7`) `/actuator/health` UP으로 대신한다.
+- `apps.sh`: MP readiness가 404면(워밍업이 생기기 전 버전, 예: `35c85f8`) `/actuator/health` UP으로 대신한다.
 - `fault.sh connect-stop <run> <sec>`: 정산이 시작되면 Kafka Connect를 sec초 멈춘다 (T3 장애 3종 중 스크립트가 없던 것).
 - `env-probe.sh`: fsync, 서버 기준 COMMIT, 왕복 시간을 local과 aws에서 같은 방법으로 잰다 (§3).
 - 실행 환경 기록: `apps.sh start`가 `reports/bench/settlement/env.txt`를 만든다. 호스트 타입·AZ·AMI·vCPU·시계 오차, MySQL 설정, 도구 버전이 들어간다. 정산 run 디렉터리와 `spend-stall`·`multi-market` 결과에 함께 남는다.
@@ -174,8 +174,8 @@
 
 ### 4.4 버전별 이미지
 
-- loadgen에서 `~/lab/build-images.sh main 85a05c7 e6d1505`: 커밋마다 `git worktree` → `bootJar` → Temurin 21 이미지 → ECR `todongsan-bench/<svc>:<sha>`.
-- 실험할 때 `BENCH_APP_VERSION=85a05c7 scripts/bench/settlement/apps.sh start async member_id`처럼 버전을 고른다. 실험 스크립트 자체는 항상 HEAD(브랜치) 것을 쓴다.
+- loadgen에서 `~/lab/build-images.sh main 35c85f8 b904e94`: 커밋마다 `git worktree` → `bootJar` → Temurin 21 이미지 → ECR `todongsan-bench/<svc>:<sha>`.
+- 실험할 때 `BENCH_APP_VERSION=35c85f8 scripts/bench/settlement/apps.sh start async member_id`처럼 버전을 고른다. 실험 스크립트 자체는 항상 HEAD(브랜치) 것을 쓴다.
 
 ## 5. Terraform 구조
 
@@ -219,11 +219,11 @@ infra/aws/
 0. (최초 1회) bootstrap apply → ECR·S3·Budgets
 1. lab apply (약 5분, 부팅 스크립트 3~5분 더) → loadgen에 ~/lab/bench.env.aws
 2. SSM으로 loadgen 접속 → ~/lab/check.sh: 두 DB 설정값, Connect, 시계, 도구 버전
-3. 이미지 빌드·푸시: ~/lab/build-images.sh <스크립트 브랜치> 85a05c7 e6d1505
+3. 이미지 빌드·푸시: ~/lab/build-images.sh <스크립트 브랜치> 35c85f8 b904e94
 4. 앱 1회 기동(Flyway) → ~/lab/register-connectors.sh → scripts/cdc/health.sh
 5. ENV 측정: apps.sh stop → scripts/bench/env-probe.sh
 6. seed members (15,000명) → T3-a → T3-b → 장애 주입 3종
-7. T4-a → T4-b → T4-c → T4-d (교차 확인 e6d1505 1회)
+7. T4-a → T4-b → T4-c → T4-d (교차 확인 b904e94 1회)
 8. 실험 묶음마다 aws s3 sync reports/ s3://<bucket>/<날짜>/
 9. lab destroy
 ```
@@ -247,9 +247,9 @@ $S/apps.sh stop && scripts/bench/env-probe.sh
 $S/seed.sh members
 BENCH_CONFIGS="sync na;async member_id" $S/suite.sh 5 50 1000
 
-# 6. T3-b: 1만 명, before(85a05c7) / after 번갈아 5회씩. run마다 cleanup으로 run 번호 대역을 비운다
+# 6. T3-b: 1만 명, before(35c85f8) / after 번갈아 5회씩. run마다 cleanup으로 run 번호 대역을 비운다
 for i in 1 2 3 4 5; do
-  for v in 85a05c7 "$AFTER"; do
+  for v in 35c85f8 "$AFTER"; do
     BENCH_APP_VERSION=$v $S/apps.sh start async member_id > /dev/null
     $S/cleanup.sh run 1 > /dev/null; $S/run.sh 1 1000 50 "warmup-$v" > /dev/null    # 재기동 직후 1회는 버린다 (로컬 ⑨와 같이 N=1,000)
     $S/cleanup.sh run 2 > /dev/null; BENCH_POLL_TIMEOUT_SEC=900 $S/run.sh 2 10000 50 "t3b-$v-r$i" | tail -1
@@ -265,9 +265,9 @@ OFF="--market.prediction.admission.max-in-flight-per-market=0 --market.predictio
 SWEEP_BATCH_CONFIGS="$(for i in 1 2 3 4 5; do printf 'before:false:50:0:0 after:true:50:16:24 '; done)" $R/sweep-batch.sh 201
 #   T4-b 인기 마켓 처리량: 100/s. before = 묶음 끔 + 8/16(㉕ 이전 기본), after = 묶음 켬 + 16/24
 SWEEP_RATE=100 SWEEP_BATCH_CONFIGS="$(for i in 1 2 3 4 5; do printf 'off816:false:50:8:16 on1624:true:50:16:24 '; done)" $R/sweep-batch.sh 301
-#   T4-c MP 30초 정지: 서킷 끔·5초 / 켬·2초. 입장 한도·묶음은 꺼서 ⑳(커밋 0691c1a)과 같은 조건으로
+#   T4-c MP 30초 정지: 서킷 끔·5초 / 켬·2초. 입장 한도·묶음은 꺼서 ⑳(커밋 583eb90)과 같은 조건으로
 SWEEP_EXTRA_ARGS="$OFF" SWEEP_CB_CONFIGS="$(for i in 1 2 3 4 5; do printf 'A-off-5s:false:5000:25 B-on-2s:true:2000:25 '; done)" $R/sweep-cb.sh 401
-#   T4-d 확정 트랜잭션 시간 분해 (환경 차이 설명용, ㉔ 9fd91d2와 같은 조건: 묶음 없음, 입장 한도 8/16)
+#   T4-d 확정 트랜잭션 시간 분해 (환경 차이 설명용, ㉔ 8e3e4da와 같은 조건: 묶음 없음, 입장 한도 8/16)
 ONLY_MARKET=1 MARKET_APP_ARGS="--management.endpoints.web.exposure.include=health,metrics --server.tomcat.mbeanregistry.enabled=true --market.prediction.batch-confirm.enabled=false --market.prediction.admission.max-in-flight-per-market=8 --market.prediction.admission.max-in-flight-total=16" $S/apps.sh start async member_id
 for i in 1 2 3; do $R/confirm-breakdown.sh $((500 + i)) 10; $R/confirm-breakdown.sh $((510 + i)) 25; done
 
@@ -311,7 +311,7 @@ for i in 1 2 3; do $R/confirm-breakdown.sh $((500 + i)) 10; $R/confirm-breakdown
 | 항목 | 내용 | 대응 |
 |---|---|---|
 | 개선 폭 축소 | COMMIT이 빨라지면 before도 빨라진다 (특히 T3-b, T4-b) | 그대로 보고하고 ENV 측정으로 설명. 원인 분석이 오히려 소재 |
-| `85a05c7` + HEAD 스크립트 호환 | 스크립트는 HEAD를 쓰고 앱만 옛 버전. 토픽·API 이름은 같을 것으로 보이나 미확인 | 첫 apply에서 N=1,000으로 1회 확인 |
+| `35c85f8` + HEAD 스크립트 호환 | 스크립트는 HEAD를 쓰고 앱만 옛 버전. 토픽·API 이름은 같을 것으로 보이나 미확인 | 첫 apply에서 N=1,000으로 1회 확인 |
 | 정산 준비 단계 흔들림 | 로컬에서도 원인 미상 (⑯, ⑱) | run마다 구간 분해(`stage-breakdown.sh`)를 남겨 재현되는지 확인 |
 | 로컬 하드웨어 사양 미기록 | 비교 표에 필요 | 로컬 CPU·RAM·디스크, Docker Desktop 할당값 기록 |
 | Debezium arm64 | Graviton 전환 시 | 지금은 x86으로 회피 |

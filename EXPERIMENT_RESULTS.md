@@ -1,6 +1,6 @@
 # market-service 실험 결과
 
-실행일: 2026-06-16 / 커밋: 34ae195 / MySQL: mysql:8.4 / Java: Temurin 21.0.10
+실행일: 2026-06-16 / 커밋: cc18e9b / MySQL: mysql:8.4 / Java: Temurin 21.0.10
 
 ## ① 동시성 정합성
 
@@ -52,7 +52,7 @@
 
 ## ⑤ 정산 지급 sync vs async (outbox + CDC)
 
-실행일: 2026-10-01 / 커밋: ef87ec0 / MySQL: mysql:8.4 (Docker Desktop, `innodb_flush_log_at_trx_commit=1`, `sync_binlog=1`) / Kafka 3.9.1 / Debezium 3.0
+실행일: 2026-10-01 / 커밋: 01da11a / MySQL: mysql:8.4 (Docker Desktop, `innodb_flush_log_at_trx_commit=1`, `sync_binlog=1`) / Kafka 3.9.1 / Debezium 3.0
 설계·도구: `docs/architecture/ASYNC_POINT_FLOW.md` §15, `scripts/bench/settlement/` / 원본: `reports/bench/settlement/results-before-batch.csv` (⑥ 이후 `results.csv`에서 이름 변경)
 
 조건: 파티션 3, listener 동시성 3, 패자 = N × 0.5, 정산 중 MP spend 부하 50 rps, 설정마다 warmup 1회 후 3라운드. 값은 3라운드 **중앙값**.
@@ -383,7 +383,7 @@ redo 지표는 MP MySQL에서 instrument 2개(`log_files_mutex`, `log_writer_mut
 
 ## ⑰ 인기 마켓 예측 참여 재측정 (현재 코드)
 
-실행일: 2026-10-02 / 커밋 d24d819 / `scripts/bench/run-prediction-bench.sh B`, `D` / 이전 측정: 2026-09-06(커밋 66439b3, 데드락 수정 후)
+실행일: 2026-10-02 / 커밋 2cb847e / `scripts/bench/run-prediction-bench.sh B`, `D` / 이전 측정: 2026-09-06(커밋 473539a, 데드락 수정 후)
 조건: 예측 참여 서비스를 테스트 JVM 안에서 실행, Member-Point는 fake(지연 0), DB는 `market-mysql-it`(tmpfs, fsync 없음), 부하 생성기 같은 JVM. **절대값은 운영보다 좋게 나온다.** 원본: `reports/bench/20261002-151830-expB`, `20261002-152319-expD`.
 
 **B. 마켓 1개, 커넥션 풀 10 (운영 설정), 요청 1000건**
@@ -407,11 +407,11 @@ redo 지표는 MP MySQL에서 instrument 2개(`log_files_mutex`, `log_writer_mut
 - 정합성: 모든 단계 1000/1000 확정, 실패 0.
 - **한 마켓의 처리량은 약 100 TPS에서 멈춘다.** 동시 사용자를 10 → 200명으로 늘려도 TPS는 같고 대기(p95)만 늘어난다. 예측마다 그 마켓의 가격(선택지 풀)을 갱신하므로 같은 마켓 예측은 행 잠금으로 직렬화된다.
 - 마켓을 나누면 전체 처리량이 늘어난다(1 → 4 → 16개: 100 → 250 → 394 TPS). 상한은 시스템 전체가 아니라 **마켓 하나(가격 갱신 직렬화)** 에서 온다.
-- 이전보다 TPS 약 20~30% 높고 p95가 낮다. 그 사이 예측 경로에 닿는 변경(b992164 데드락 수정 커밋, 6e0ef42 spend 펜싱, ee41883 드라이버 옵션)과 측정 날 환경이 함께 달라져 원인을 분리하지 않았다. 결론(마켓당 직렬화 상한)은 같다.
+- 이전보다 TPS 약 20~30% 높고 p95가 낮다. 그 사이 예측 경로에 닿는 변경(f32814c 데드락 수정 커밋, 42c89f7 spend 펜싱, a069487 드라이버 옵션)과 측정 날 환경이 함께 달라져 원인을 분리하지 않았다. 결론(마켓당 직렬화 상한)은 같다.
 
 ## ⑱ 정산 지급 요청 묶음(chunk) 효과와 묶음 크기 (§18.6 6번)
 
-실행일: 2026-10-02 15:28~16:31 / 커밋 d24d819 / Market 결과 배치 500, MP 트랜잭션 100건·병렬도 3 / 승자 1만 명 / `scripts/bench/settlement/sweep-chunk.sh`
+실행일: 2026-10-02 15:28~16:31 / 커밋 2cb847e / Market 결과 배치 500, MP 트랜잭션 100건·병렬도 3 / 승자 1만 명 / `scripts/bench/settlement/sweep-chunk.sh`
 블록마다 앱 재기동 → warmup(N=1000) → 2회. 1단계 item·chunk500을 번갈아(A B A B), 2단계 묶음 크기 정순 → 역순(100 250 500 1000 1000 500 250 100). 36 run 전부 verify PASS.
 원본: `reports/bench/settlement/sweep-chunk-results.csv`, `stage-breakdown-chunk.csv`, `sweep-chunk.log`.
 
@@ -444,7 +444,7 @@ redo 지표는 MP MySQL에서 instrument 2개(`log_files_mutex`, `log_writer_mut
 
 ## ⑲ 예측 참여 차감 지연의 전파 재현 (서킷 브레이커 1단계)
 
-실행일: 2026-10-04 / 커밋 e6d1505 / 실제 Market·MP(HTTP), async 모드 / 상세·해석: `docs/architecture/SPEND_CIRCUIT_BREAKER.md` §1 / 원본: `reports/bench/resilience/`
+실행일: 2026-10-04 / 커밋 b904e94 / 실제 Market·MP(HTTP), async 모드 / 상세·해석: `docs/architecture/SPEND_CIRCUIT_BREAKER.md` §1 / 원본: `reports/bench/resilience/`
 
 | run | 조건 | probe(마켓 조회) p95 | 톰캣 사용 스레드 최대 | UNKNOWN (그중 MP 실제 차감) |
 |---|---|---|---|---|
@@ -458,7 +458,7 @@ redo 지표는 MP MySQL에서 instrument 2개(`log_files_mutex`, `log_writer_mut
 
 ## ⑳ 예측 참여 차감 서킷 브레이커 before/after (SPEND_CIRCUIT_BREAKER.md §5)
 
-실행일: 2026-10-04 / 커밋 0691c1a / MP 30초 정지 / 설정마다 앱 재기동 후 1회 / 원본: `reports/bench/resilience/11~16-*`
+실행일: 2026-10-04 / 커밋 583eb90 / MP 30초 정지 / 설정마다 앱 재기동 후 1회 / 원본: `reports/bench/resilience/11~16-*`
 
 | 설정 (25/s) | 장애 중 톰캣 스레드 | 해제 직후 probe p95 최대 | 포기했는데 MP가 차감 | 503 |
 |---|---|---|---|---|
@@ -539,7 +539,7 @@ redo 지표는 MP MySQL에서 instrument 2개(`log_files_mutex`, `log_writer_mut
 | 실험 | 로컬 | AWS |
 |---|---|---|
 | 정산 중 승자의 차감 p95 (N=1,000, sync → async) | 3,548ms → 55ms | 529ms → 15ms |
-| 1만 명 정산 완료 (`85a05c7` → 현재) | 109.7s → 4.4s | 23.1s → 4.3s |
+| 1만 명 정산 완료 (`35c85f8` → 현재) | 109.7s → 4.4s | 23.1s → 4.3s |
 | 장애 3종 (Market DB, MP DB, Connect) | PASS | PASS (N=10,000) |
 | 인기 마켓 몰림 probe p95 (한도·묶음 없음 → 기본값) | 30s → 13ms (50/s) | 8.9s → 2ms (300/s) |
 | 인기 마켓 처리량 (묶음 끔 8/16 → 묶음 켬 16/24) | 19.6 → 37.8/s | 153.7 → 294.8/s |

@@ -139,7 +139,7 @@ public class JwtAuthenticationFilter implements GlobalFilter {
 |---|---|---|
 | `/api/v1/members/oauth/kakao` | POST | 카카오 OAuth 로그인 |
 | `/api/v1/members/token/refresh` | POST | Access Token 재발급 |
-| `/api/v1/markets/**` (단, `/predictions/me`로 끝나는 경로 제외) | GET | Market 목록/상세/가격이력/내 예측 조회 등 — 비로그인 사용자에게도 공개 (커밋 `f5786ac`) |
+| `/api/v1/markets/**` (단, `/predictions/me`로 끝나는 경로 제외) | GET | Market 목록/상세/가격이력/내 예측 조회 등 — 비로그인 사용자에게도 공개 (커밋 `5511151`) |
 | `/api/v1/markets/{marketId}/predictions/quote` | POST | Market 예측 시세 견적 — 비로그인 허용 |
 
 > `/api/v1/markets/predictions/me`(내 전체 예측 조회)는 위 GET 공개 규칙에서 명시적으로 제외되어 로그인이 필요하다.

@@ -1,6 +1,6 @@
 # Todongsan Frontend
 
-> 지역 선택에 필요한 집단지성을 수집하는 플랫폼 **동네대전(Todongsan)** 의 프론트엔드 레포지토리입니다.  
+> 지역 선택에 필요한 집단지성을 수집하는 플랫폼 **동네대전(Todongsan)** 의 프론트엔드입니다. 백엔드와 같은 레포의 `frontend/`에서 관리합니다.  
 > Battle 블라인드 투표, Market 포인트 예측 시장, Insight/AI 분석, Reputation 기능을 사용자와 관리자 화면으로 제공합니다.
 
 ---
@@ -156,15 +156,17 @@ API Gateway의 로컬 기본 포트는 `9000`입니다.
 ### 6.1 Repository Clone
 
 ```bash
-git clone {frontend-repository-url}
-cd {frontend-repository-name}
+git clone https://github.com/asd1702/todongsan.git
+cd todongsan/frontend
 ```
 
 ### 6.2 Package Install
 
 ```bash
-npm install
+npm install --legacy-peer-deps
 ```
+
+`react-simple-maps`가 React 19를 peer dependency로 지원하지 않아 `--legacy-peer-deps`가 필요합니다.
 
 ### 6.3 Development Server 실행
 
@@ -182,7 +184,7 @@ http://localhost:5173
 
 ## 7. 환경 변수 설정
 
-루트 경로에 `.env.local` 파일을 생성합니다.
+`frontend/`에 `.env.local` 파일을 생성합니다.
 
 ```env
 VITE_API_BASE_URL=http://localhost:9000
@@ -376,7 +378,7 @@ docs: add frontend readme
 
 ```text
 [ ] Node.js 버전 확인
-[ ] npm install 완료
+[ ] npm install --legacy-peer-deps 완료
 [ ] .env.local 생성
 [ ] VITE_API_BASE_URL=http://localhost:9000 설정
 [ ] API Gateway 실행 여부 확인

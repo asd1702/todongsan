@@ -35,6 +35,7 @@
 | 서비스 간 통신 | REST (Market: OpenFeign, Battle: RestTemplate) |
 | Auth | JWT (Gateway 검증 후 `X-Member-Id` / `X-Member-Role` 전달) |
 | Infra | Docker, docker-compose |
+| Frontend | React, TypeScript, Vite, TanStack Query, Tailwind CSS |
 
 ## 서비스 구성
 
@@ -45,6 +46,7 @@
 | Battle | 블라인드 투표, 댓글, 결과 통계 | **@K-Ghwan99**  |
 | **Market** | **포인트 예측 참여, 가격 계산, 결과 확정, 정산·환불 처리** | **@asd1702** |
 | Insight-Reputation | AI 요약, 사용자 신뢰도, 데이터 분석 | 팀 |
+| [Frontend](frontend/) | 사용자·관리자 화면, API Gateway를 통한 백엔드 호출 | 팀 |
 
 > Market Service 및 인프라(Docker) 담당자의 상세 기여: [docs/market/CONTRIBUTION.md](docs/market/CONTRIBUTION.md)
 
@@ -61,6 +63,15 @@ docker compose up -d          # member-point/market/battle/insight MySQL 컨테�
 cd ../market-service
 cp .env.local.example .env.local     # 필요 시 값 조정
 ./gradlew bootRun
+```
+
+프론트엔드는 Node.js가 필요하며, API Gateway(기본 `http://localhost:9000`)를 호출합니다.
+
+```bash
+cd frontend
+cp .env.example .env.local    # 카카오 키 등 필요한 값 입력
+npm install --legacy-peer-deps
+npm run dev                   # http://localhost:5173
 ```
 
 - 서비스별 컨테이너 실행은 각 `docker-compose.*-local.yml` / `*-rds.yml` 사용
@@ -96,3 +107,4 @@ cd market-service
 | [docs/battle/](docs/battle/) | Battle API·ERD |
 | [docs/member-point/](docs/member-point/) | Member-Point API·ERD |
 | [docs/insight-reputation/](docs/insight-reputation/) | Insight-Reputation API·ERD |
+| [frontend/README.md](frontend/README.md) | 프론트엔드 구조·실행 방법·개발 정책 |

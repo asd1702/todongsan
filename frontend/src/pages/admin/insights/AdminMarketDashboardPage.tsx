@@ -2,7 +2,6 @@ import { useParams } from "react-router-dom";
 import {
   CartesianGrid,
   Cell,
-  Legend,
   Line,
   LineChart,
   Pie,

@@ -197,13 +197,14 @@ export default function AdminBattleReportPage() {
                     <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
                     <XAxis dataKey="segment" tick={{ fontSize: 11 }} tickLine={false} />
                     <YAxis tick={{ fontSize: 10 }} tickLine={false} axisLine={false} unit="%" />
-                    <Tooltip unit="%" />
+                    <Tooltip />
                     <Legend wrapperStyle={{ fontSize: 12 }} />
                     {analysis.optionDistribution.map((o, i) => (
                       <Bar
                         key={o.optionLabel}
                         dataKey={o.optionLabel}
                         stackId="a"
+                        unit="%"
                         fill={OPTION_COLORS[i % OPTION_COLORS.length]}
                         radius={i === analysis.optionDistribution.length - 1 ? [4, 4, 0, 0] : undefined}
                       />
@@ -241,13 +242,14 @@ export default function AdminBattleReportPage() {
                       <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
                       <XAxis dataKey="segment" tick={{ fontSize: 11 }} tickLine={false} />
                       <YAxis tick={{ fontSize: 10 }} tickLine={false} axisLine={false} unit="%" />
-                      <Tooltip unit="%" />
+                      <Tooltip />
                       <Legend wrapperStyle={{ fontSize: 12 }} />
                       {analysis.optionDistribution.map((o, i) => (
                         <Bar
                           key={o.optionLabel}
                           dataKey={o.optionLabel}
                           stackId="a"
+                          unit="%"
                           fill={OPTION_COLORS[i % OPTION_COLORS.length]}
                           radius={i === analysis.optionDistribution.length - 1 ? [4, 4, 0, 0] : undefined}
                         />
